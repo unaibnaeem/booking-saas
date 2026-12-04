@@ -43,3 +43,14 @@ next-env.d.ts
 
 # Generated Prisma Client
 /src/generated/prisma/
+
+# Local database exports and backups
+/exports/
+
+# Temporary organization cleanup scripts
+/scripts/preview-organization-cleanup.ts
+/scripts/cleanup-test-organizations.ts
+/scripts/backfill-organization-settings.ts
+/scripts/export-organizations.ts
+/scripts/cleanup-test-auth-users.ts
+/scripts/preview-auth-user-cleanup.ts

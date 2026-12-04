@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import {
-  authorizeOrganization,
+  authorizeActiveSubscription,
   withOrganizationTransaction,
 } from "@/lib/api/organization";
 
@@ -48,7 +48,7 @@ export async function GET(
   request: Request,
   { params }: BookingRouteContext,
 ): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;
@@ -151,7 +151,7 @@ export async function PATCH(
   request: Request,
   { params }: BookingRouteContext,
 ): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;
@@ -312,7 +312,7 @@ export async function DELETE(
   request: Request,
   { params }: BookingRouteContext,
 ): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;

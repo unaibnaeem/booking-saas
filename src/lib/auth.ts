@@ -43,18 +43,28 @@ export const auth = betterAuth({
 
       organizationHooks: {
         async afterCreateOrganization({ organization }) {
-          await prisma.organizationSettings.upsert({
-            where: {
-              organizationId: organization.id,
-            },
+          await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`
+      SELECT set_config(
+        'app.current_organization_id',
+        ${organization.id},
+        true
+      )
+    `;
 
-            update: {},
+            await tx.organizationSettings.upsert({
+              where: {
+                organizationId: organization.id,
+              },
 
-            create: {
-              organizationId: organization.id,
-              timeZone: DEFAULT_ORGANIZATION_SETTINGS.timeZone,
-              currencyCode: DEFAULT_ORGANIZATION_SETTINGS.currencyCode,
-            },
+              update: {},
+
+              create: {
+                organizationId: organization.id,
+                timeZone: DEFAULT_ORGANIZATION_SETTINGS.timeZone,
+                currencyCode: DEFAULT_ORGANIZATION_SETTINGS.currencyCode,
+              },
+            });
           });
         },
       },

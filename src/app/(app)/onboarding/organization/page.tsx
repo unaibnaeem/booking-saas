@@ -12,6 +12,8 @@ import { useOrganizations } from "@/features/organizations/hooks/use-organizatio
 
 import { OrganizationAccessLoadingState } from "@/features/organizations/components/organization-access-loading-state";
 
+import { ButtonSpinner } from "@/components/ui/button-spinner";
+
 import { createSlug } from "@/features/organizations/utils/slug";
 
 const organizationSchema = z.object({
@@ -103,7 +105,7 @@ export default function OrganizationOnboardingPage() {
         const activated = await activateOrganization(organization.id);
 
         if (activated) {
-          router.replace("/dashboard");
+          router.replace("/pricing");
         }
       })();
     }
@@ -136,7 +138,7 @@ export default function OrganizationOnboardingPage() {
       const activated = await activateOrganization(organizations[0].id);
 
       if (activated) {
-        router.replace("/dashboard");
+        router.replace("/pricing");
       }
 
       return;
@@ -183,11 +185,20 @@ export default function OrganizationOnboardingPage() {
         return;
       }
 
+      const activated = await activateOrganization(organization.id);
+
+      if (!activated) {
+        setErrorMessage(
+          "Your organization was created, but we couldn't activate it. Please try again.",
+        );
+        return;
+      }
+
       toast.success("Organization created successfully.", {
-        description: `${organization.name} is ready to use.`,
+        description: `${organization.name} is ready. Choose a plan to continue.`,
       });
 
-      router.replace("/dashboard");
+      router.replace("/pricing");
       router.refresh();
     } catch {
       setErrorMessage(
@@ -234,7 +245,11 @@ export default function OrganizationOnboardingPage() {
             disabled={isSelectingId !== null || isCheckingOrganizations}
             className="bg-primary text-primary-foreground hover:bg-primary-hover h-11 w-full cursor-pointer rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSelectingId ? "Activating organization..." : "Try again"}
+            {isSelectingId ? (
+              <ButtonSpinner label="Activating organization..." />
+            ) : (
+              "Try again"
+            )}
           </button>
         </div>
       </main>
@@ -357,9 +372,11 @@ export default function OrganizationOnboardingPage() {
               disabled={isSubmitting}
               className="bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:outline-primary flex h-11 w-full cursor-pointer items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSubmitting
-                ? "Creating organization..."
-                : "Create organization"}
+              {isSubmitting ? (
+                <ButtonSpinner label="Creating organization..." />
+              ) : (
+                "Create organization"
+              )}
             </button>
           </form>
         </div>

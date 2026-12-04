@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
 
+import { BOOKWISE_PLANS } from "@/features/billing/plans";
+import { MarketingPricing } from "@/features/billing/components/plans/marketing-pricing";
+
 const features = [
   {
     number: "01",
@@ -45,17 +48,17 @@ export default async function HomePage() {
             </span>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <Link
               href="/login"
-              className="text-muted-foreground hover:text-foreground rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+              className="text-muted-foreground hover:text-foreground rounded-lg px-3 py-2 text-sm font-medium transition-colors sm:px-4"
             >
               Sign in
             </Link>
 
             <Link
               href="/register"
-              className="bg-primary text-primary-foreground hover:bg-primary-hover rounded-lg px-4 py-2.5 text-sm font-medium transition-colors"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover rounded-lg px-3 py-2.5 text-sm font-medium transition-colors sm:px-4"
             >
               Get started
             </Link>
@@ -63,7 +66,7 @@ export default async function HomePage() {
         </nav>
       </header>
 
-      <section className="mx-auto flex min-h-[calc(100vh-65px)] max-w-7xl flex-col items-center justify-center px-5 py-20 text-center sm:px-8">
+      <section className="mx-auto flex min-h-[calc(100vh-65px)] max-w-7xl flex-col items-center justify-center px-5 pt-14 pb-20 text-center sm:px-8">
         <div className="border-border bg-surface text-muted-foreground mb-8 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium">
           <span className="bg-success size-2 rounded-full" />
           Scheduling made simpler
@@ -120,11 +123,43 @@ export default async function HomePage() {
             </div>
           ))}
         </div>
-
-        <footer className="text-muted-foreground mt-20 text-xs">
-          © {new Date().getFullYear()} Bookwise. All rights reserved.
-        </footer>
       </section>
+
+      <section
+        id="pricing"
+        className="border-border bg-surface-muted border-y px-5 pt-12 pb-20 sm:px-8"
+      >
+        <div className="mx-auto max-w-7xl">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="text-accent text-xs font-semibold tracking-wider uppercase">
+              Pricing
+            </p>
+
+            <h2 className="text-foreground mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
+              Simple pricing. Room to grow.
+            </h2>
+
+            <p className="text-muted-foreground mt-4 text-sm leading-7 sm:text-base">
+              Choose a plan that fits your business. Every plan includes the
+              essential tools to organize your services, resources, and
+              bookings.
+            </p>
+          </div>
+
+          <div className="mt-12">
+            <MarketingPricing plans={Object.values(BOOKWISE_PLANS)} />
+          </div>
+
+          <p className="text-muted-foreground mt-10 text-center text-xs leading-6">
+            Prices are displayed in USD. Local-currency payments may be
+            available at checkout, depending on location and payment method.
+          </p>
+        </div>
+      </section>
+
+      <footer className="text-muted-foreground px-5 py-8 text-center text-xs sm:px-8">
+        © {new Date().getFullYear()} Bookwise. All rights reserved.
+      </footer>
     </main>
   );
 }

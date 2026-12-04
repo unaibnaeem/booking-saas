@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  authorizeOrganization,
+  authorizeActiveSubscription,
   withOrganizationTransaction,
 } from "@/lib/api/organization";
 import { jsonApiData, jsonApiError } from "@/lib/api/response";
@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 // LIST ACTIVE ORGANIZATION CUSTOMERS
 
 export async function GET(request: Request): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;

@@ -12,6 +12,7 @@ export const apiErrorCodeSchema = z.enum([
   "CONFLICT",
   "IDEMPOTENCY_KEY_REUSED",
   "INTERNAL_ERROR",
+  "SUBSCRIPTION_REQUIRED",
 ]);
 
 export const apiErrorResponseSchema = z.object({

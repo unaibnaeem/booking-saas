@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { useBookings } from "@/features/bookings/hooks/use-bookings";
+import { useOrganizationTimeZone } from "@/features/bookings/hooks/use-organization-time-zone";
 
 import { BookingPageHeader } from "@/features/bookings/components/list/booking-page-header";
 import { BookingToolbar } from "@/features/bookings/components/list/booking-toolbar";
@@ -66,7 +67,16 @@ function BookingsPageContent() {
     handleRetry,
     handlePageChange,
     prepareForQueryChange,
-  } = useBookings({ scope, period });
+  } = useBookings({ scope, period, enabled: view === "list" });
+
+  const {
+    timeZone: calendarTimeZone,
+    isLoading: isLoadingCalendarSettings,
+    errorMessage: calendarSettingsError,
+    handleRetry: handleRetryCalendarSettings,
+  } = useOrganizationTimeZone({
+    enabled: view === "calendar",
+  });
 
   function handleViewChange(nextView: "list" | "calendar") {
     const params = new URLSearchParams(searchParams.toString());
@@ -137,9 +147,18 @@ function BookingsPageContent() {
         />
 
         {view === "calendar" ? (
-          !timeZone ? (
-            isLoading ? (
-              <div className="border-border bg-surface rounded-2xl border px-5 py-16 text-center">
+          !calendarTimeZone ? (
+            isLoadingCalendarSettings ? (
+              <div
+                className="border-border bg-surface rounded-2xl border px-5 py-16 text-center"
+                role="status"
+                aria-busy="true"
+              >
+                <span
+                  aria-hidden="true"
+                  className="border-primary/30 border-t-primary mx-auto mb-3 block size-5 animate-spin rounded-full border-2"
+                />
+
                 <p className="text-muted-foreground text-sm">
                   Loading calendar settings...
                 </p>
@@ -151,13 +170,13 @@ function BookingsPageContent() {
                 </p>
 
                 <p className="text-muted-foreground mt-2 text-sm">
-                  {errorMessage ||
+                  {calendarSettingsError ||
                     "The organization's timezone could not be retrieved."}
                 </p>
 
                 <button
                   type="button"
-                  onClick={handleRetry}
+                  onClick={handleRetryCalendarSettings}
                   className="bg-primary text-primary-foreground hover:bg-primary-hover mt-5 h-10 cursor-pointer rounded-lg px-5 text-sm font-semibold transition-colors"
                 >
                   Try again
@@ -165,7 +184,7 @@ function BookingsPageContent() {
               </div>
             )
           ) : (
-            <BookingCalendar timeZone={timeZone} />
+            <BookingCalendar timeZone={calendarTimeZone} />
           )
         ) : (
           <>

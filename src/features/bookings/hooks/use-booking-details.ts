@@ -383,14 +383,6 @@ export function useBookingDetails(bookingId: string) {
       return;
     }
 
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this booking?",
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
     pendingUpdate.current = null;
     setCanRetryUpdate(false);
 

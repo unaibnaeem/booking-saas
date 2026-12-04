@@ -1,6 +1,6 @@
 # Bookwise
 
-Bookwise is a multi-tenant booking and scheduling SaaS for service businesses. Organizations manage their customers, services, and bookings in an organization-scoped workspace.
+Bookwise is a multi-tenant booking, scheduling, and subscription-management SaaS for service businesses. Organizations manage their customers, services, bookings, and Bookwise subscription in an organization-scoped workspace.
 
 ## Features
 
@@ -38,6 +38,18 @@ All booking endpoints derive the active organization from the authenticated sess
 
 See [the booking API reference](docs/api.md) for endpoint details, request examples, and error responses.
 
+### Subscription and billing
+
+- Monthly Bookwise plans are presented on the pricing page: Basic ($19/month), Pro ($49/month), and Business ($99/month). The plan catalog is defined in USD; Stripe Adaptive Pricing may present the charge in the customer's local currency where supported.
+- Organization owners select a paid plan and complete the Stripe checkout flow. A subscription is activated in Bookwise only after the corresponding verified Stripe webhook is processed; returning from checkout alone does not activate it.
+- The billing overview at `/billing` displays subscription status and the three most recent invoices.
+- Owners can change plans, replace the default payment method, schedule cancellation at the end of the current billing period, and resume a scheduled cancellation.
+- Plan changes are applied immediately with Stripe proration where applicable.
+- The dedicated `/billing/history` page displays invoices from current and previous subscriptions, including links to Stripe-hosted invoices and PDF copies when available.
+- Stripe webhook signatures are verified. Processed Stripe event IDs are persisted so duplicate deliveries do not apply the same event more than once.
+- Subscription and invoice state in the billing interface is updated from webhook-processed data.
+- Billing management pages are restricted to organization owners.
+
 ## Tech stack
 
 - Next.js 16 App Router
@@ -46,6 +58,7 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - Better Auth
 - Prisma ORM 7 with `@prisma/adapter-pg`
 - PostgreSQL 18
+- Stripe for subscription payments, payment-method setup, and webhooks
 - Zod
 - Sonner for toast notifications
 - Docker Compose
@@ -55,13 +68,11 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 The database uses two PostgreSQL schemas:
 
 - `auth`: Better Auth users, accounts, sessions, organizations, memberships, and invitations.
-- `public`: organization settings and tenant-owned business records, including services, resources, availability, customers, bookings, and idempotency records.
+- `public`: organization settings and tenant-owned business and billing records, including services, resources, availability, customers, bookings, idempotency records, billing accounts, subscriptions, invoices, and Stripe event records.
 
 `auth.organization` is the tenant root. `auth.member` connects users to organizations and stores organization-scoped roles. Business tables carry `organization_id`; composite foreign keys keep related records within the same organization.
 
 RLS is enabled and forced on tenant-owned business tables. The `bookwise_app` role is scoped by the transaction-local PostgreSQL setting `app.current_organization_id`. The application derives this value from a verified membership and sets it within the same transaction as tenant queries. Never trust an organization ID supplied only by the browser. `bookwise_migrator` is a separate migration role, not the normal runtime role.
-
-The database includes resource and availability models. The current application experience and API reference focus on booking management; a complete resource- and availability-management interface is not part of this scope.
 
 ### Authentication and membership ERD
 
@@ -253,6 +264,8 @@ RLS complements membership authorization and composite foreign keys; it does not
 - Node.js 20.9 or newer
 - npm
 - Docker Desktop or Docker Engine with Docker Compose
+- A Stripe account for test-mode credentials
+- Stripe CLI for local webhook forwarding and testing
 
 ### 1. Install dependencies
 
@@ -287,6 +300,13 @@ BETTER_AUTH_URL=http://localhost:3000
 # Seed script
 SEED_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_migration_test
 SEED_DEFAULT_PASSWORD=replace-with-a-strong-local-demo-password
+
+# Stripe
+STRIPE_SECRET_KEY=sk_test_replace_me
+STRIPE_WEBHOOK_SECRET=whsec_replace_me
+STRIPE_PRICE_BASIC=price_replace_me
+STRIPE_PRICE_PRO=price_replace_me
+STRIPE_PRICE_BUSINESS=price_replace_me
 ```
 
 URL-encode special characters in database usernames and passwords. Generate a unique Better Auth secret; in PowerShell:
@@ -352,6 +372,42 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+### 7. Configure Stripe webhooks for local development
+
+Use Stripe test mode and the Stripe CLI to forward Stripe events to the local webhook handler.
+
+1. Authenticate the Stripe CLI once, if you have not already:
+
+   ```powershell
+   stripe login
+   ```
+
+2. Start the Next.js development server in one terminal:
+
+   ```powershell
+   npm run dev
+   ```
+
+3. In a second terminal, start the Stripe webhook listener:
+
+   ```powershell
+   stripe listen `
+     --events "customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.pending_update_applied,customer.subscription.pending_update_expired,invoice.created,invoice.finalized,invoice.paid,invoice.payment_failed,invoice.voided,invoice.marked_uncollectible,setup_intent.succeeded" `
+     --forward-to localhost:3000/api/webhooks/stripe
+   ```
+
+4. When the listener starts, the Stripe CLI prints a webhook signing secret beginning with `whsec_`. Copy that value into the root `.env` file:
+
+   ```env
+   STRIPE_WEBHOOK_SECRET=whsec_replace_with_the_secret_printed_by_stripe_listen
+   ```
+
+   Keep the other Stripe environment variables configured with your test-mode secret key and the Basic, Pro, and Business test Price IDs. Restart `npm run dev` after changing `.env` so the application loads the webhook signing secret.
+
+5. Keep the Stripe CLI listener running in the second terminal while testing checkout, subscription changes, invoice events, and payment-method updates. Stop it with `Ctrl+C` when you finish local testing.
+
+The listener forwards the selected events to `http://localhost:3000/api/webhooks/stripe`.
+
 ## Testing and validation
 
 Run the automated test suites:
@@ -365,11 +421,37 @@ Useful quality checks:
 
 ```powershell
 npx tsc --noEmit
-npx eslint .
+npm run lint
 npm run build
 ```
 
 The current idempotency test suites cover 17 unit tests and 7 database integration tests. These tests do not represent exhaustive API or end-to-end coverage.
+
+### Manual Stripe billing verification
+
+The following billing scenarios have been manually verified in Stripe test mode:
+
+| Scenario                     | Verification                                                                                                                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Concurrent checkout requests | Two simultaneous requests for the same organization and plan, using different idempotency keys, return the same Stripe subscription ID. One request creates the subscription (`201`) and the other reuses it (`200`). |
+| Subscription payment         | Completing payment through Stripe's hosted invoice page changes the subscription from `incomplete` to `active`.                                                                                                       |
+| Webhook-driven activation    | Verified `invoice.paid` and `customer.subscription.updated` webhook events are successfully processed and return HTTP `200`.                                                                                          |
+| Duplicate webhook delivery   | Resending an already processed Stripe event using `stripe events resend <event-id>` returns HTTP `200` without creating duplicate billing records.                                                                    |
+| Database deduplication       | The Stripe event, invoice, and subscription each have exactly one corresponding database record after replaying the event.                                                                                            |
+
+To repeat the duplicate webhook test:
+
+1. Find an already processed event in Stripe test mode.
+2. Resend it using the Stripe CLI:
+
+   ```powershell
+   stripe events resend <event-id>
+   ```
+
+3. Confirm that the local webhook endpoint returns HTTP 200.
+4. Verify that the corresponding records remain unique in the database.
+
+Use an organization with no existing active subscription when testing concurrent checkout requests. Keep the Stripe CLI listener running and use test-mode payment credentials.
 
 ## API documentation
 

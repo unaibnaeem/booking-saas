@@ -24,9 +24,14 @@ import { groupUpcomingBookings } from "@/features/bookings/utils/group";
 type UseBookingsOptions = {
   scope: BookingScope;
   period?: BookingPeriod;
+  enabled?: boolean;
 };
 
-export function useBookings({ scope, period }: UseBookingsOptions) {
+export function useBookings({
+  scope,
+  period,
+  enabled = true,
+}: UseBookingsOptions) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [timeZone, setTimeZone] = useState("");
 
@@ -100,13 +105,21 @@ export function useBookings({ scope, period }: UseBookingsOptions) {
   }, [bookings, scope, timeZone]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!enabled) {
+      return;
+    }
+
+    const controller = new AbortController();
 
     async function loadBookings() {
+      setIsLoading(true);
+      setErrorMessage(null);
+
       try {
         const response = await fetch(`/api/bookings?${queryString}`, {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
 
         const payload: unknown = await response.json();
@@ -130,14 +143,14 @@ export function useBookings({ scope, period }: UseBookingsOptions) {
           throw new Error("The server returned an invalid response.");
         }
 
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setBookings(result.data.bookings);
           setPagination(result.data.pagination);
           setTimeZone(result.data.timeZone);
           setErrorMessage(null);
         }
       } catch (error) {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setErrorMessage(
             error instanceof Error
               ? error.message
@@ -145,7 +158,7 @@ export function useBookings({ scope, period }: UseBookingsOptions) {
           );
         }
       } finally {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setIsLoading(false);
         }
       }
@@ -154,9 +167,9 @@ export function useBookings({ scope, period }: UseBookingsOptions) {
     void loadBookings();
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [queryString, retryKey]);
+  }, [queryString, retryKey, enabled]);
 
   function handleApplyFilters(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -229,7 +242,7 @@ export function useBookings({ scope, period }: UseBookingsOptions) {
     appliedFilters,
 
     page,
-    isLoading,
+    isLoading: enabled && isLoading,
     errorMessage,
     validationMessage,
 

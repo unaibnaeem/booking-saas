@@ -353,8 +353,16 @@ export function BookingCalendar({ timeZone }: BookingCalendarProps) {
       </div>
 
       {isLoading || !calendarRange || !currentMonth ? (
-        <div className="text-muted-foreground px-5 py-20 text-center text-sm">
-          Loading calendar...
+        <div
+          className="text-muted-foreground px-5 py-20 text-center text-sm"
+          role="status"
+          aria-busy="true"
+        >
+          <span
+            aria-hidden="true"
+            className="border-primary/30 border-t-primary mx-auto mb-3 block size-5 animate-spin rounded-full border-2"
+          />
+          Loading bookings...
         </div>
       ) : errorMessage ? (
         <div className="px-5 py-16 text-center">

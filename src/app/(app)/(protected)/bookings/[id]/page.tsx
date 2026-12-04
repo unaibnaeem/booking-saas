@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
 import { useBookingDetails } from "@/features/bookings/hooks/use-booking-details";
 
+import { BookingEditForm } from "@/features/bookings/components/forms/booking-edit-form";
 import { BookingDetailsHeader } from "@/features/bookings/components/details/booking-details-header";
 import { BookingInformation } from "@/features/bookings/components/details/booking-information";
-import { BookingEditForm } from "@/features/bookings/components/forms/booking-edit-form";
 import { BookingDetailsSkeleton } from "@/features/bookings/components/details/booking-details-skeleton";
 
+import { ConfirmationModal } from "@/components/ui/confirmation-modal";
+import { ButtonSpinner } from "@/components/ui/button-spinner";
+
 export default function BookingDetailsPage() {
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+
   const params = useParams<{ id: string }>();
   const router = useRouter();
 
@@ -46,6 +51,11 @@ export default function BookingDetailsPage() {
     handleStartTimeChange,
     handleDiscardEditing,
   } = useBookingDetails(bookingId);
+
+  async function handleConfirmCancel() {
+    await handleCancelBooking();
+    setIsCancelModalOpen(false);
+  }
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -107,7 +117,7 @@ export default function BookingDetailsPage() {
           canCancel={canCancel}
           onBack={() => router.push("/bookings")}
           onEdit={() => void handleStartEditing()}
-          onCancel={() => void handleCancelBooking()}
+          onCancel={() => setIsCancelModalOpen(true)}
         />
 
         {errorMessage && (
@@ -125,7 +135,11 @@ export default function BookingDetailsPage() {
                   disabled={isSaving}
                   className="bg-danger/10 hover:bg-danger/15 h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-60"
                 >
-                  {isSaving ? "Retrying..." : "Retry update"}
+                  {isSaving ? (
+                    <ButtonSpinner label="Retrying..." />
+                  ) : (
+                    "Retry update"
+                  )}
                 </button>
               )}
 
@@ -136,7 +150,11 @@ export default function BookingDetailsPage() {
                   disabled={isCancelling}
                   className="bg-danger/10 hover:bg-danger/15 h-9 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-60"
                 >
-                  {isCancelling ? "Retrying..." : "Retry cancellation"}
+                  {isCancelling ? (
+                    <ButtonSpinner label="Retrying..." />
+                  ) : (
+                    "Retry cancellation"
+                  )}
                 </button>
               )}
             </div>
@@ -162,6 +180,19 @@ export default function BookingDetailsPage() {
           <BookingInformation booking={booking} timeZone={timeZone} />
         )}
       </div>
+
+      <ConfirmationModal
+        isOpen={isCancelModalOpen}
+        title="Cancel booking?"
+        description="Are you sure you want to cancel this booking? This action cannot be undone."
+        confirmLabel="Yes, cancel booking"
+        pendingLabel="Cancelling..."
+        cancelLabel="Keep booking"
+        isLoading={isCancelling}
+        variant="danger"
+        onClose={() => setIsCancelModalOpen(false)}
+        onConfirm={() => void handleConfirmCancel()}
+      />
     </div>
   );
 }

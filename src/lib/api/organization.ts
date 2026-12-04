@@ -77,6 +77,81 @@ export async function authorizeOrganization(
   };
 }
 
+export async function authorizeOrganizationOwner(
+  requestHeaders: Headers,
+): Promise<AuthorizationResult> {
+  const authorization = await authorizeOrganization(requestHeaders);
+
+  if (!authorization.authorized) {
+    return authorization;
+  }
+
+  const ownerMembership = await prisma.member.findFirst({
+    where: {
+      userId: authorization.userId,
+      organizationId: authorization.organizationId,
+      role: "owner",
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!ownerMembership) {
+    return {
+      authorized: false,
+      response: jsonApiError({
+        status: 403,
+        code: "FORBIDDEN",
+        message:
+          "Only an organization owner can manage its Bookwise subscription.",
+      }),
+    };
+  }
+
+  return authorization;
+}
+
+export async function authorizeActiveSubscription(
+  requestHeaders: Headers,
+): Promise<AuthorizationResult> {
+  const authorization = await authorizeOrganization(requestHeaders);
+
+  if (!authorization.authorized) {
+    return authorization;
+  }
+
+  const subscription = await withOrganizationTransaction(
+    authorization.organizationId,
+    (tx) =>
+      tx.subscription.findFirst({
+        where: {
+          organizationId: authorization.organizationId,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+        select: {
+          status: true,
+        },
+      }),
+  );
+
+  if (subscription?.status !== "active") {
+    return {
+      authorized: false,
+      response: jsonApiError({
+        status: 402,
+        code: "SUBSCRIPTION_REQUIRED",
+        message:
+          "An active Bookwise subscription is required to access this resource.",
+      }),
+    };
+  }
+
+  return authorization;
+}
+
 export async function withOrganizationTransaction<T>(
   organizationId: string,
   callback: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -92,4 +167,36 @@ export async function withOrganizationTransaction<T>(
 
     return callback(tx);
   });
+}
+
+export async function withOrganizationAdvisoryLock<T>(
+  organizationId: string,
+  callback: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT set_config(
+          'app.current_organization_id',
+          ${organizationId},
+          true
+        )
+      `;
+
+      await tx.$queryRaw<{ locked: number }[]>`
+        SELECT 1::int AS locked
+        FROM (
+          SELECT pg_advisory_xact_lock(
+            hashtextextended(${organizationId}, 0)
+          )
+        ) AS advisory_lock
+      `;
+
+      return callback(tx);
+    },
+    {
+      maxWait: 10000,
+      timeout: 60000,
+    },
+  );
 }

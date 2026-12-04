@@ -12,13 +12,19 @@ const navigationItems = [
     label: "Bookings",
     href: "/bookings",
   },
+  {
+    label: "Billing",
+    href: "/billing",
+  },
 ];
 
 export function WorkspaceNavigation() {
   const pathname = usePathname();
 
   const isWorkspacePage =
-    pathname === "/dashboard" || pathname.startsWith("/bookings");
+    pathname === "/dashboard" ||
+    pathname.startsWith("/bookings") ||
+    pathname.startsWith("/billing");
 
   if (!isWorkspacePage) {
     return null;
@@ -34,7 +40,7 @@ export function WorkspaceNavigation() {
           const isActive =
             item.href === "/dashboard"
               ? pathname === "/dashboard"
-              : pathname.startsWith("/bookings");
+              : pathname.startsWith(item.href);
 
           return (
             <Link

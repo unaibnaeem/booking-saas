@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 
 import {
-  authorizeOrganization,
+  authorizeActiveSubscription,
   withOrganizationTransaction,
 } from "@/lib/api/organization";
 import {
@@ -126,7 +126,7 @@ async function saveIdempotentResponse({
 // CREATE A BOOKING
 
 export async function POST(request: Request): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;
@@ -348,7 +348,7 @@ export async function POST(request: Request): Promise<Response> {
 // LIST ORGANIZATION BOOKINGS
 
 export async function GET(request: Request): Promise<Response> {
-  const authorization = await authorizeOrganization(request.headers);
+  const authorization = await authorizeActiveSubscription(request.headers);
 
   if (!authorization.authorized) {
     return authorization.response;

@@ -9,17 +9,17 @@ export function DashboardOrganizationCard({
   organization,
 }: DashboardOrganizationCardProps) {
   return (
-    <section className="border-border bg-surface flex h-full flex-col rounded-2xl border p-6 sm:p-8">
-      <div>
+    <section className="border-border bg-surface flex items-center gap-4 rounded-2xl border p-5 sm:p-6">
+      <div className="bg-accent-soft text-primary flex size-12 shrink-0 items-center justify-center rounded-xl text-xl font-semibold">
+        {organization.name.charAt(0).toUpperCase()}
+      </div>
+
+      <div className="min-w-0 flex-1">
         <p className="text-accent text-xs font-semibold tracking-wider uppercase">
           Active organization
         </p>
 
-        <div className="bg-accent-soft text-primary mt-5 flex size-12 items-center justify-center rounded-xl text-xl font-semibold">
-          {organization.name.charAt(0).toUpperCase()}
-        </div>
-
-        <h2 className="text-foreground mt-4 text-lg font-semibold wrap-break-word">
+        <h2 className="text-foreground mt-1 text-base font-semibold wrap-break-word">
           {organization.name}
         </h2>
 
@@ -28,19 +28,23 @@ export function DashboardOrganizationCard({
         </p>
       </div>
 
-      <div className="border-border mt-auto border-t pt-4">
-        <p className="text-success text-xs font-medium">Active workspace</p>
-      </div>
+      <span className="bg-success/10 text-success shrink-0 rounded-full px-3 py-1 text-xs font-medium">
+        Active
+      </span>
+    </section>
+  );
+}
 
-      {/* Switch workspace will be enabled when multiple organization management is implemented. */}
+{
+  /* Switch workspace will be enabled when multiple organization management is implemented. */
+}
 
-      {/*
+{
+  /*
       <div className="border-border mt-4 border-t pt-4">
         <Link href="/select-organization">
           Switch workspace
         </Link>
       </div>
-      */}
-    </section>
-  );
+      */
 }
