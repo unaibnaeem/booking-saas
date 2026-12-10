@@ -32,9 +32,13 @@ The booking API supports:
 - Listing bookings with pagination, scope, period, status, and date-range filters.
 - Retrieving and updating an individual booking.
 - Soft-cancelling a booking. Repeating a cancellation is safe.
+- Retrieving and saving shared booking notes through `GET` and `PUT /api/bookings/[id]/notes`.
+- Note updates require an `expectedVersion`; stale versions return HTTP `409 Conflict` rather than overwriting a newer note.
 - Standardized JSON success and error responses.
 
-All booking endpoints derive the active organization from the authenticated session, verify membership, and execute tenant queries within an organization-scoped transaction. PostgreSQL row-level security (RLS) provides an additional tenant boundary.
+All booking endpoints derive the active organization from the authenticated session, verify membership, and execute tenant queries within an organization-scoped transaction. PostgreSQL row-level security (RLS) provides an additional tenant boundary. Booking-note update events are published to the matching organization-and-booking Pusher presence channel only after the database transaction succeeds.
+
+The Pusher channel authorization endpoint is `/api/pusher/auth`.
 
 See [the booking API reference](docs/api.md) for endpoint details, request examples, and error responses.
 
@@ -50,6 +54,16 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - Subscription and invoice state in the billing interface is updated from webhook-processed data.
 - Billing management pages are restricted to organization owners.
 
+### Real-time collaborative booking notes
+
+- Each booking has one shared team-notes document, available from its booking details page at `/bookings/[id]/notes`.
+- Pusher Channels presence channels are scoped to both the organization and booking. The server authorizes channel subscriptions against the authenticated user's organization membership and booking access.
+- The notes page displays active viewers with initials avatars and a live viewer count.
+- Typing indicators notify collaborators when another team member is editing the notes.
+- Notes are automatically saved after a short editing debounce. The UI reports saving, saved, offline, and failed-save states, and also provides a manual **Save now** action.
+- Optimistic concurrency uses a version number. A save succeeds only when the submitted `expectedVersion` matches the stored version; stale updates return a conflict and preserve the local draft until the user chooses to load the latest version.
+- When network connectivity returns, the Pusher connection is restarted and the presence subscription is re-established. Offline drafts remain in the editor while reconnection is in progress.
+
 ## Tech stack
 
 - Next.js 16 App Router
@@ -59,6 +73,7 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - Prisma ORM 7 with `@prisma/adapter-pg`
 - PostgreSQL 18
 - Stripe for subscription payments, payment-method setup, and webhooks
+- Pusher Channels (`pusher` server SDK and `pusher-js` client SDK) for real-time collaboration
 - Zod
 - Sonner for toast notifications
 - Docker Compose
@@ -68,7 +83,7 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 The database uses two PostgreSQL schemas:
 
 - `auth`: Better Auth users, accounts, sessions, organizations, memberships, and invitations.
-- `public`: organization settings and tenant-owned business and billing records, including services, resources, availability, customers, bookings, idempotency records, billing accounts, subscriptions, invoices, and Stripe event records.
+- `public`: organization settings and tenant-owned business and billing records, including services, resources, availability, customers, bookings, booking notes, idempotency records, billing accounts, subscriptions, invoices, and Stripe event records.
 
 `auth.organization` is the tenant root. `auth.member` connects users to organizations and stores organization-scoped roles. Business tables carry `organization_id`; composite foreign keys keep related records within the same organization.
 
@@ -218,6 +233,18 @@ erDiagram
         timestamp reserved_ends_at
         timestamp released_at
     }
+    BOOKING_NOTE {
+        string organization_id PK
+        string booking_id PK
+        text content
+        int version
+        string updated_by_id FK
+        timestamp updated_at
+    }
+    AUTH_USER {
+        string id PK
+        string name
+    }
 
     AUTH_ORGANIZATION ||--o| ORGANIZATION_SETTINGS : configures
     AUTH_ORGANIZATION ||--o{ SERVICE : owns
@@ -237,6 +264,8 @@ erDiagram
     BOOKING ||--o{ BOOKING_RESOURCE : allocates
     BOOKABLE_RESOURCE ||--o{ BOOKING_RESOURCE : reserved_for
     SERVICE_RESOURCE ||--o{ BOOKING_RESOURCE : validates
+    BOOKING ||--o| BOOKING_NOTE : has_notes
+    AUTH_USER ||--o{ BOOKING_NOTE : last_edited_by
 ```
 
 These diagrams provide a readable overview. `prisma/schema.prisma` and the SQL migrations define the authoritative composite keys, constraints, and indexes.
@@ -266,6 +295,7 @@ RLS complements membership authorization and composite foreign keys; it does not
 - Docker Desktop or Docker Engine with Docker Compose
 - A Stripe account for test-mode credentials
 - Stripe CLI for local webhook forwarding and testing
+- A Pusher Channels app for real-time booking-note collaboration
 
 ### 1. Install dependencies
 
@@ -275,9 +305,9 @@ npm install
 
 ### 2. Configure environment
 
-Create a root `.env` file. Do not commit it. The repository ignores `.env*` files.
+Create a root `.env` file.
 
-Set these variables using your local credentials:
+Set these variables using local credentials:
 
 ```env
 # Docker Compose bootstrap database
@@ -300,6 +330,16 @@ BETTER_AUTH_URL=http://localhost:3000
 # Seed script
 SEED_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_migration_test
 SEED_DEFAULT_PASSWORD=replace-with-a-strong-local-demo-password
+
+# Database integration tests
+INTEGRATION_TEST_DATABASE_URL=postgresql://bookwise_app:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_integration_test
+INTEGRATION_TEST_MIGRATOR_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_integration_test
+
+# Pusher Channels
+NEXT_PUBLIC_PUSHER_KEY=replace-with-pusher-app-key
+NEXT_PUBLIC_PUSHER_CLUSTER=ap2
+PUSHER_APP_ID=replace-with-pusher-app-id
+PUSHER_SECRET=replace-with-pusher-app-secret
 
 # Stripe
 STRIPE_SECRET_KEY=sk_test_replace_me
@@ -324,7 +364,7 @@ docker compose ps
 
 `compose.yaml` starts PostgreSQL 18.7, publishes it on `127.0.0.1`, persists data in a Docker volume, and includes a readiness health check.
 
-**Database provisioning:** Compose creates only the bootstrap database and bootstrap user. The `bookwise_app` and `bookwise_migrator` roles, plus the `bookwise_shadow` and `bookwise_migration_test` databases, must also be provisioned with the intended grants and ownership. The current Compose file does not create them automatically.
+**Database provisioning:** Compose creates only the bootstrap database and bootstrap user. The `bookwise_app` and `bookwise_migrator` roles, plus the `bookwise_shadow`, `bookwise_migration_test`, and `bookwise_integration_test` databases, must also be provisioned with the intended grants and ownership. The current Compose file does not create them automatically. The integration-test database must have the booking-note and billing migrations applied before running the current integration suite.
 
 ### 4. Generate Prisma Client and apply migrations
 
@@ -335,6 +375,33 @@ npx prisma migrate deploy
 ```
 
 Before running migrations, verify that `MIGRATION_DATABASE_URL` points to the intended local database. Do not run local migrations against production or shared data unintentionally.
+
+To apply migrations to the separate integration-test database, temporarily point `MIGRATION_DATABASE_URL` at `INTEGRATION_TEST_MIGRATOR_DATABASE_URL` (the loader and Prisma configuration must both target `bookwise_integration_test`). For example, in PowerShell:
+
+```powershell
+$originalMigrationUrl = $env:MIGRATION_DATABASE_URL
+try {
+    $env:MIGRATION_DATABASE_URL = (
+        node --input-type=module -e "import 'dotenv/config'; process.stdout.write(process.env.INTEGRATION_TEST_MIGRATOR_DATABASE_URL ?? '')"
+    ).Trim()
+
+    if (-not $env:MIGRATION_DATABASE_URL) {
+        throw "Integration migrator database URL is missing."
+    }
+
+    npx prisma migrate deploy
+}
+finally {
+    if ($null -ne $originalMigrationUrl) {
+        $env:MIGRATION_DATABASE_URL = $originalMigrationUrl
+    }
+    else {
+        Remove-Item Env:MIGRATION_DATABASE_URL -ErrorAction SilentlyContinue
+    }
+}
+```
+
+Check the target database before deployment. This command applies the existing migrations; it does not create a new migration.
 
 ### 5. Seed data
 
@@ -408,6 +475,15 @@ Use Stripe test mode and the Stripe CLI to forward Stripe events to the local we
 
 The listener forwards the selected events to `http://localhost:3000/api/webhooks/stripe`.
 
+### 8. Configure Pusher Channels for collaborative notes
+
+1. Create or open a Pusher Channels app and copy its app ID, key, secret, and cluster into the Pusher variables in `.env`.
+2. Keep `NEXT_PUBLIC_PUSHER_KEY` and `NEXT_PUBLIC_PUSHER_CLUSTER` aligned with the same Pusher app used by the server credentials.
+3. Enable **Client Events** in the Pusher app settings. The collaborative notes UI uses client events on its presence channel for typing indicators.
+4. Restart the Next.js development server after changing the Pusher environment variables.
+
+The Pusher secret is server-only and must never be exposed through a `NEXT_PUBLIC_` variable or committed to source control. Presence-channel authorization is performed by `/api/pusher/auth` after the server verifies the user's access to the organization and booking.
+
 ## Testing and validation
 
 Run the automated test suites:
@@ -425,7 +501,28 @@ npm run lint
 npm run build
 ```
 
-The current idempotency test suites cover 17 unit tests and 7 database integration tests. These tests do not represent exhaustive API or end-to-end coverage.
+The current automated suites contain 25 unit tests and 12 database integration tests. Test counts can change as coverage evolves; the lists below describe the areas covered.
+
+- `npm test` runs the unit tests without requiring a database. The collaboration tests cover organization-and-booking channel naming, delivery to multiple simulated subscribers, non-fatal publishing failures, remote-update decisions, unsaved-draft preservation, and out-of-order or stale events. The broadcast test uses an in-memory event transport; it does not connect to the Pusher network.
+- `npm run test:integration` runs the database-backed suites against `bookwise_integration_test`. The loader validates both `INTEGRATION_TEST_DATABASE_URL` (`bookwise_app`) and `INTEGRATION_TEST_MIGRATOR_DATABASE_URL` (`bookwise_migrator`). The application role performs the operations under test; the migrator role is used for isolated fixture setup and cleanup.
+- Booking-note integration tests cover concurrent initial creation, competing updates against the same version, stale-update rejection, tenant isolation, and last-editor tracking. The idempotency integration tests cover reservation, replay, hash validation, duplicate completion, tenant isolation, and transaction rollback.
+
+These automated tests do not represent exhaustive HTTP or browser end-to-end coverage.
+
+### Manual collaborative-notes verification
+
+The following collaborative-notes scenarios have been manually verified with an organization owner and member in separate browser sessions:
+
+| Scenario                    | Verification                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared note synchronization | A member's saved note update appears automatically in the owner's open notes page.                                                                |
+| Presence                    | Active viewer counts and initials avatars update as collaborators join and leave.                                                                 |
+| Typing indicators           | Collaborators see the other editor's typing status.                                                                                               |
+| Optimistic concurrency      | A stale save is rejected with a conflict, and the latest saved version remains intact.                                                            |
+| Tenant isolation            | Users cannot retrieve another organization's booking notes or subscribe to its booking channel.                                                   |
+| Network recovery            | After a genuine network interruption, Pusher reconnects, the presence subscription is restored, and the UI returns to **Live updates connected**. |
+
+The actual Pusher connection, presence, typing, and reconnection behavior are manually verified; the automated collaboration broadcast test uses the in-memory transport described above.
 
 ### Manual Stripe billing verification
 
@@ -455,6 +552,6 @@ Use an organization with no existing active subscription when testing concurrent
 
 ## API documentation
 
-The booking-management API reference is maintained in [`docs/api.md`](docs/api.md). It documents the five booking endpoints, authentication requirements, query parameters, idempotency behavior, and standard error responses.
+The booking-management API reference is maintained in [`docs/api.md`](docs/api.md). It documents the booking endpoints, authentication requirements, query parameters, idempotency behavior, and standard error responses. The collaborative-notes API is implemented by `GET` and `PUT /api/bookings/[id]/notes`, with Pusher channel authorization handled by `/api/pusher/auth`.
 
 The [Postman collection](docs/postman-collection.json) provides an importable set of requests and test scripts for the booking lifecycle and booking list filters. Configure the required collection variables and select the `Bookwise local` environment before running the tests.

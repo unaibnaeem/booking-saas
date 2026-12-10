@@ -45,10 +45,11 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  sessions    Session[]
-  accounts    Account[]
-  members     Member[]
-  invitations Invitation[]
+  sessions            Session[]
+  accounts            Account[]
+  members             Member[]
+  invitations         Invitation[]
+  bookingNotesUpdated BookingNote[] @relation("BookingNoteUpdatedBy")
 
   @@map("user")
   @@schema("auth")
@@ -421,6 +422,7 @@ model Booking {
   service Service @relation(fields: [organizationId, serviceId], references: [organizationId, id], onDelete: Restrict)
 
   bookingResources BookingResource[]
+  note             BookingNote?
 
   @@unique([organizationId, id], map: "booking_organization_id_id_unique")
   @@unique([organizationId, id, serviceId], map: "booking_organization_id_service_unique")
@@ -428,6 +430,29 @@ model Booking {
   @@index([organizationId, customerId, startsAt], map: "booking_customer_start_idx")
   @@index([organizationId, status, startsAt], map: "booking_status_start_idx")
   @@map("booking")
+  @@schema("public")
+}
+
+// BOOKWISE: BOOKING NOTE
+
+model BookingNote {
+  organizationId String @map("organization_id")
+  bookingId      String @map("booking_id")
+
+  content String @db.Text
+  version Int    @default(1)
+
+  updatedById String? @map("updated_by_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [organizationId, bookingId], references: [organizationId, id], onDelete: Cascade, onUpdate: Cascade)
+
+  updatedBy User? @relation("BookingNoteUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@id([organizationId, bookingId])
+  @@map("booking_note")
   @@schema("public")
 }
 

@@ -54,3 +54,4 @@ next-env.d.ts
 /scripts/export-organizations.ts
 /scripts/cleanup-test-auth-users.ts
 /scripts/preview-auth-user-cleanup.ts
+/scripts/cleanup-booking-notes-integration-fixtures.ts

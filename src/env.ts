@@ -39,6 +39,10 @@ const serverEnvSchema = z.object({
     .string()
     .regex(/^price_[A-Za-z0-9]+$/, "Invalid Stripe Business Price ID.")
     .optional(),
+
+  PUSHER_APP_ID: z.string().min(1, "PUSHER_APP_ID is required."),
+
+  PUSHER_SECRET: z.string().min(1, "PUSHER_SECRET is required."),
 });
 
 export const env = serverEnvSchema.parse({
@@ -52,4 +56,7 @@ export const env = serverEnvSchema.parse({
   STRIPE_PRICE_BASIC: process.env.STRIPE_PRICE_BASIC,
   STRIPE_PRICE_PRO: process.env.STRIPE_PRICE_PRO,
   STRIPE_PRICE_BUSINESS: process.env.STRIPE_PRICE_BUSINESS,
+
+  PUSHER_APP_ID: process.env.PUSHER_APP_ID,
+  PUSHER_SECRET: process.env.PUSHER_SECRET,
 });
