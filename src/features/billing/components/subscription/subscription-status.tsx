@@ -106,6 +106,7 @@ export function SubscriptionStatus({ subscription }: SubscriptionStatusProps) {
     isSubmitting,
     errorMessage,
     successMessage,
+    cancellationState,
     scheduleCancellation,
     resumeSubscription,
   } = useSubscriptionCancellation();
@@ -146,12 +147,16 @@ export function SubscriptionStatus({ subscription }: SubscriptionStatusProps) {
     ? formatPrice(plan.amountCents, subscription.currency)
     : null;
 
-  const isScheduledForCancellation =
-    subscription.status === "active" &&
-    (subscription.cancelAtPeriodEnd || subscription.cancelAt !== null);
+  const hasScheduledCancellation = cancellationState
+    ? cancellationState.cancelAtPeriodEnd || cancellationState.cancelAt !== null
+    : subscription.cancelAtPeriodEnd || subscription.cancelAt !== null;
 
-  const cancellationDate =
-    subscription.cancelAt ?? subscription.currentPeriodEnd;
+  const isScheduledForCancellation =
+    subscription.status === "active" && hasScheduledCancellation;
+
+  const cancellationDate = cancellationState
+    ? (cancellationState.cancelAt ?? subscription.currentPeriodEnd)
+    : (subscription.cancelAt ?? subscription.currentPeriodEnd);
 
   const canManageCancellation = subscription.status === "active";
 

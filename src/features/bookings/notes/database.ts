@@ -100,8 +100,6 @@ export async function saveBookingNote({
   }
 
   if (expectedVersion === 0) {
-    // A concurrent initial creation can raise Prisma P2002.
-    // The API route handles that as a 409 conflict.
     const note = await tx.bookingNote.create({
       data: {
         organizationId,
@@ -119,8 +117,6 @@ export async function saveBookingNote({
     };
   }
 
-  // Compare-and-swap: update only if the supplied version
-  // still matches the version stored in the database.
   const updateResult = await tx.bookingNote.updateMany({
     where: {
       organizationId,

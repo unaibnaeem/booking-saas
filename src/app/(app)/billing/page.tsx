@@ -126,7 +126,7 @@ export default async function BillingPage({ searchParams }: BillingPageProps) {
       <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <header>
           <p className="text-accent text-xs font-semibold tracking-wider uppercase">
-            Account settings
+            Plans & payments
           </p>
 
           <h1 className="text-foreground mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">

@@ -12,10 +12,6 @@ export function NewBookingPageHeader() {
       </Link>
 
       <div className="mt-5 sm:mt-7">
-        {/* <p className="text-accent text-xs font-semibold tracking-wider uppercase">
-          Scheduling
-        </p> */}
-
         <h1 className="text-foreground mt-2 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">
           Create a booking
         </h1>

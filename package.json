@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --test src/lib/api/idempotency-core.test.ts src/features/bookings/notes/collaboration.test.ts",
-    "test:integration": "node --conditions=react-server --import tsx --import ./scripts/load-integration-test-env.mjs --test src/lib/api/idempotency-db.integration.test.ts src/features/bookings/notes/database.integration.test.ts",
+    "test:integration": "node --conditions=react-server --import tsx --import ./scripts/load-integration-test-env.mjs --test src/lib/api/idempotency-db.integration.test.ts src/features/bookings/notes/database.integration.test.ts src/lib/organization-settings-cache.integration.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -30,6 +30,7 @@
     "pusher-js": "^8.6.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "redis": "^6.4.0",
     "server-only": "^0.0.1",
     "sonner": "^2.0.8",
     "stripe": "^23.2.0",

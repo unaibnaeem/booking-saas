@@ -39,22 +39,18 @@ export function groupUpcomingBookings(
     throw new RangeError("Invalid current date.");
   }
 
-  // Validate the organization's timezone.
   try {
     new Intl.DateTimeFormat("en-US", { timeZone });
   } catch {
     throw new RangeError(`Invalid timezone: ${timeZone}`);
   }
 
-  // Get today's date in the organization's timezone.
   const today = new TZDate(now.getTime(), timeZone);
   today.setHours(0, 0, 0, 0);
 
-  // Calculate tomorrow using calendar arithmetic.
   const tomorrow = new TZDate(today.getTime(), timeZone);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  // Calculate the current week's Sunday.
   const sunday = new TZDate(today.getTime(), timeZone);
   const daysUntilSunday = (7 - sunday.getDay()) % 7;
   sunday.setDate(sunday.getDate() + daysUntilSunday);
@@ -96,7 +92,6 @@ export function groupUpcomingBookings(
     { key: "later", label: "Later" },
   ];
 
-  // Don't display empty date groups.
   return groupDefinitions
     .filter((group) => groups[group.key].length > 0)
     .map((group) => ({

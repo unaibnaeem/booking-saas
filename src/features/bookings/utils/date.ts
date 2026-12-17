@@ -56,10 +56,8 @@ export function createDateTimeInTimeZone(
   const hour = Number(hourValue);
   const minute = Number(minuteValue);
 
-  // Interpret the selected wall-clock time in the organization's timezone.
   const zonedDate = new TZDate(year, month - 1, day, hour, minute, 0, timeZone);
 
-  // Reject invalid dates and nonexistent local times during DST transitions.
   if (
     zonedDate.getFullYear() !== year ||
     zonedDate.getMonth() !== month - 1 ||
@@ -74,9 +72,3 @@ export function createDateTimeInTimeZone(
 
   return new Date(zonedDate.getTime());
 }
-
-// export function getLocalDateStart(value: string): Date {
-//   const [year, month, day] = value.split("-").map(Number);
-
-//   return new Date(year, month - 1, day);
-// }

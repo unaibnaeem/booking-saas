@@ -11,10 +11,16 @@ type CancellationPayload = {
     subscriptionId?: unknown;
     action?: unknown;
     cancelAtPeriodEnd?: unknown;
+    cancelAt?: unknown;
   };
   error?: {
     message?: unknown;
   };
+};
+
+export type CancellationState = {
+  cancelAtPeriodEnd: boolean;
+  cancelAt: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -40,6 +46,8 @@ export function useSubscriptionCancellation() {
   const { getIdempotencyKey, clearIdempotencyKey } = useIdempotencyKey(
     "subscription-cancellation",
   );
+  const [cancellationState, setCancellationState] =
+    useState<CancellationState | null>(null);
 
   const requestInProgress = useRef(false);
 
@@ -83,10 +91,16 @@ export function useSubscriptionCancellation() {
           !data ||
           typeof data.subscriptionId !== "string" ||
           data.action !== action ||
-          typeof data.cancelAtPeriodEnd !== "boolean"
+          typeof data.cancelAtPeriodEnd !== "boolean" ||
+          (data.cancelAt !== null && typeof data.cancelAt !== "string")
         ) {
           throw new Error("The server returned an invalid response.");
         }
+
+        setCancellationState({
+          cancelAtPeriodEnd: data.cancelAtPeriodEnd,
+          cancelAt: data.cancelAt,
+        });
 
         clearIdempotencyKey();
 
@@ -125,6 +139,7 @@ export function useSubscriptionCancellation() {
     isSubmitting,
     errorMessage,
     successMessage,
+    cancellationState,
     scheduleCancellation,
     resumeSubscription,
   };

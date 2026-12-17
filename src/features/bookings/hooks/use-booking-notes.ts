@@ -125,7 +125,6 @@ export function useBookingNotes(bookingId: string) {
     getServerBrowserOnlineStatus,
   );
 
-  // Keep refs synchronized with the editor for real-time callbacks.
   const draftRef = useRef("");
   const savedContentRef = useRef("");
   const versionRef = useRef(0);
@@ -134,7 +133,6 @@ export function useBookingNotes(bookingId: string) {
   const remoteUpdateRef = useRef<BookingNoteUpdatedEvent | null>(null);
   const hasConnectedRef = useRef(false);
 
-  // Presence and typing state used by Pusher callbacks.
   const viewersRef = useRef<BookingViewer[]>([]);
   const currentUserIdRef = useRef<string | null>(null);
   const typingChannelRef = useRef<TriggerableChannel | null>(null);
@@ -196,7 +194,6 @@ export function useBookingNotes(bookingId: string) {
         const latestNote = result.note;
         const hasNewerVersion = latestNote.version > versionRef.current;
 
-        // Preserve unsaved edits when a remote update arrives.
         if (!discardDraft && (isDirtyRef.current || isSavingRef.current)) {
           if (hasNewerVersion) {
             showRemoteUpdate({
@@ -235,7 +232,6 @@ export function useBookingNotes(bookingId: string) {
     [bookingId, applyNote, showRemoteUpdate],
   );
 
-  // Monitor the Pusher connection and browser network status.
   useEffect(() => {
     const pusher = getPusherClient();
 
@@ -322,7 +318,6 @@ export function useBookingNotes(bookingId: string) {
         setErrorMessage(null);
       }
 
-      // Do not repeatedly restart an unsupported connection.
       if (connectionState === "failed") {
         setRealtimeStatus("unavailable");
         return;
@@ -347,7 +342,6 @@ export function useBookingNotes(bookingId: string) {
     };
   }, []);
 
-  // Load notes and subscribe to the server-provided presence channel.
   useEffect(() => {
     let active = true;
     let cleanupChannel: (() => void) | null = null;
@@ -501,8 +495,6 @@ export function useBookingNotes(bookingId: string) {
           clearTypingForUser(viewer.id);
         };
 
-        // Pusher supplies the authenticated sender's user_id as metadata.
-        // We deliberately do not accept a user ID in the event payload.
         const handleClientTyping = (
           _data: unknown,
           metadata?: ClientEventMetadata,
@@ -631,7 +623,6 @@ export function useBookingNotes(bookingId: string) {
           pusher.unsubscribe(result.channelName);
         };
 
-        // Handle a component unmount while the subscription is being set up.
         if (!active) {
           cleanupChannel();
           cleanupChannel = null;
@@ -664,7 +655,6 @@ export function useBookingNotes(bookingId: string) {
     setErrorMessage(null);
     setIsAutoSavePaused(false);
 
-    // Do not broadcast typing events without an active live connection.
     if (!isBrowserOnline || realtimeStatus !== "connected") {
       if (localTypingStopTimerRef.current) {
         clearTimeout(localTypingStopTimerRef.current);
@@ -676,7 +666,6 @@ export function useBookingNotes(bookingId: string) {
       return;
     }
 
-    // Broadcast at most once per second.
     const now = Date.now();
 
     if (
@@ -774,7 +763,6 @@ export function useBookingNotes(bookingId: string) {
     }
   }, [bookingId, note, isBrowserOnline, applyNote, showRemoteUpdate]);
 
-  // Automatically save two seconds after the user stops editing.
   useEffect(() => {
     if (
       !isBrowserOnline ||

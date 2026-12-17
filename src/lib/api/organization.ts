@@ -152,6 +152,40 @@ export async function authorizeActiveSubscription(
   return authorization;
 }
 
+export async function authorizeActiveSubscriptionOwner(
+  requestHeaders: Headers,
+): Promise<AuthorizationResult> {
+  const authorization = await authorizeActiveSubscription(requestHeaders);
+
+  if (!authorization.authorized) {
+    return authorization;
+  }
+
+  const ownerMembership = await prisma.member.findFirst({
+    where: {
+      userId: authorization.userId,
+      organizationId: authorization.organizationId,
+      role: "owner",
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!ownerMembership) {
+    return {
+      authorized: false,
+      response: jsonApiError({
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Only an organization owner can manage organization settings.",
+      }),
+    };
+  }
+
+  return authorization;
+}
+
 export async function withOrganizationTransaction<T>(
   organizationId: string,
   callback: (tx: Prisma.TransactionClient) => Promise<T>,

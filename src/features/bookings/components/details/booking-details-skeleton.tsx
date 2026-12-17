@@ -57,9 +57,15 @@ export function BookingDetailsSkeleton() {
             <SkeletonLine className="h-3 w-52 max-w-full" />
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:flex sm:w-auto">
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            {/* Team notes */}
             <SkeletonLine className="h-11 w-full rounded-lg sm:w-32" />
+
+            {/* Edit booking */}
             <SkeletonLine className="h-11 w-full rounded-lg sm:w-36" />
+
+            {/* Cancel booking */}
+            <SkeletonLine className="col-span-2 h-11 w-full rounded-lg sm:col-span-1 sm:w-36" />
           </div>
         </div>
 

@@ -1,16 +1,12 @@
 import "server-only";
 
-import {
-  authorizeActiveSubscription,
-  withOrganizationTransaction,
-} from "@/lib/api/organization";
-
+import { authorizeActiveSubscription } from "@/lib/api/organization";
 import { jsonApiData, jsonApiError } from "@/lib/api/response";
+import { readOrganizationSettings } from "@/lib/organization-settings-cache";
 
 export const runtime = "nodejs";
 
 // GET /api/organization/time-zone
-// GET ORGANIZATION TIMEZONE
 
 export async function GET(request: Request): Promise<Response> {
   const authorization = await authorizeActiveSubscription(request.headers);
@@ -19,38 +15,14 @@ export async function GET(request: Request): Promise<Response> {
     return authorization.response;
   }
 
-  const { organizationId } = authorization;
-
   try {
-    const timeZone = await withOrganizationTransaction(
-      organizationId,
-      async (tx) => {
-        const settings = await tx.organizationSettings.findUnique({
-          where: {
-            organizationId,
-          },
-          select: {
-            timeZone: true,
-          },
-        });
-
-        const value = settings?.timeZone ?? "UTC";
-
-        try {
-          new Intl.DateTimeFormat("en-US", {
-            timeZone: value,
-          }).format(new Date());
-        } catch {
-          throw new Error(
-            `Invalid timezone configured for organization: ${value}`,
-          );
-        }
-
-        return value;
-      },
+    const { settings } = await readOrganizationSettings(
+      authorization.organizationId,
     );
 
-    return jsonApiData({ timeZone });
+    return jsonApiData({
+      timeZone: settings.timeZone,
+    });
   } catch (error) {
     console.error("Failed to retrieve organization timezone:", error);
 

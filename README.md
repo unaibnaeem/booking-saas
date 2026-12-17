@@ -64,6 +64,17 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - Optimistic concurrency uses a version number. A save succeeds only when the submitted `expectedVersion` matches the stored version; stale updates return a conflict and preserve the local draft until the user chooses to load the latest version.
 - When network connectivity returns, the Pusher connection is restarted and the presence subscription is re-established. Offline drafts remain in the editor while reconnection is in progress.
 
+### Organization settings and Redis caching
+
+- Organization owners can configure settings at `/settings`, including the organization's time zone, currency, contact email, contact phone, and website URL.
+- Settings are read through `GET /api/organization/settings` and updated through `PATCH /api/organization/settings`. Organization members can read settings when authorized; only owners can update them.
+- The existing `GET /api/organization/time-zone` endpoint continues to provide the active organization's time zone for booking-calendar features.
+- Organization settings use a tenant-specific Redis cache. Cache keys include the environment and organization ID so settings are not shared between organizations.
+- The cache uses a five-minute TTL. PostgreSQL remains the source of truth; settings are committed to PostgreSQL before the corresponding Redis entry is invalidated.
+- A generation token and an atomic Lua compare-and-set cache write prevent a request that started with an old cache generation from repopulating the cache after a newer invalidation.
+- If Redis is unavailable or a cache operation fails, reads fall back to PostgreSQL and settings updates can still be saved to PostgreSQL. The settings page displays whether the Redis-backed path or database fallback is in use, along with save status.
+- Settings pages and update operations are restricted to organization owners. API authorization is enforced independently of the navigation visibility.
+
 ## Tech stack
 
 - Next.js 16 App Router
@@ -74,6 +85,7 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - PostgreSQL 18
 - Stripe for subscription payments, payment-method setup, and webhooks
 - Pusher Channels (`pusher` server SDK and `pusher-js` client SDK) for real-time collaboration
+- Redis 7 with `node-redis` for tenant-specific organization-settings caching
 - Zod
 - Sonner for toast notifications
 - Docker Compose
@@ -160,6 +172,11 @@ erDiagram
         string organization_id PK
         string time_zone
         string currency_code
+        string contact_email
+        string contact_phone
+        string website_url
+        timestamp created_at
+        timestamp updated_at
     }
     SERVICE {
         string id PK
@@ -286,6 +303,22 @@ flowchart TD
 
 RLS complements membership authorization and composite foreign keys; it does not replace them.
 
+### Organization settings cache
+
+PostgreSQL is the source of truth for organization settings. Redis is an optional, disposable cache used to reduce repeated settings reads; it is not used as the system of record.
+
+The settings cache uses the following key pattern:
+
+```text
+bookwise:<NODE_ENV>:org:<organization_id>:settings:v1
+```
+
+The settings read follows a cache-aside flow: the application checks Redis first, reads PostgreSQL on a cache miss, and populates Redis when the generation is still current. Each settings value has a 300-second (five-minute) TTL. A separate generation key is used to coordinate invalidation with cache population. When a settings update succeeds, the application commits the database transaction first, then atomically changes the generation token and deletes that organization's cached value. Cache population uses a Lua script that writes only if the generation has not changed since the database read began. This prevents an older in-flight cache miss from overwriting a newer cache generation. See the [Redis client patterns documentation](https://redis.io/docs/latest/develop/clients/patterns/) for related Redis client patterns.
+
+Redis is optional at runtime. If `REDIS_URL` is not configured, the connection is unavailable, or a cache read/write/invalidation operation fails, the application uses PostgreSQL for the relevant operation. A successful database update is not rolled back because Redis invalidation failed. In that situation, a previously cached value may remain stale after Redis becomes available again until its remaining TTL expires (at most five minutes).
+
+`cacheStatus: "redis"` indicates that the Redis-backed path was used successfully, either by reading a cached value or by populating the cache after a database read. `cacheStatus: "database-fallback"` indicates that the response came from PostgreSQL without a successful Redis cache operation.
+
 ## Local development
 
 ### Prerequisites
@@ -335,6 +368,10 @@ SEED_DEFAULT_PASSWORD=replace-with-a-strong-local-demo-password
 INTEGRATION_TEST_DATABASE_URL=postgresql://bookwise_app:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_integration_test
 INTEGRATION_TEST_MIGRATOR_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@127.0.0.1:5433/bookwise_integration_test
 
+# Redis organization-settings cache
+REDIS_PORT=6379
+REDIS_URL=redis://127.0.0.1:6379
+
 # Pusher Channels
 NEXT_PUBLIC_PUSHER_KEY=replace-with-pusher-app-key
 NEXT_PUBLIC_PUSHER_CLUSTER=ap2
@@ -355,14 +392,22 @@ URL-encode special characters in database usernames and passwords. Generate a un
 [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 ```
 
-### 3. Start PostgreSQL
+### 3. Start PostgreSQL and Redis
 
 ```powershell
 docker compose up -d
 docker compose ps
 ```
 
-`compose.yaml` starts PostgreSQL 18.7, publishes it on `127.0.0.1`, persists data in a Docker volume, and includes a readiness health check.
+`compose.yaml` starts PostgreSQL 18.7 and Redis 7.4. PostgreSQL is published on `127.0.0.1`, persists data in a Docker volume, and includes a readiness health check. Redis is published on `127.0.0.1:${REDIS_PORT:-6379}` and has a `redis-cli ping` health check. Redis is used as a disposable cache and is not an authoritative store for application data.
+
+Verify Redis responds:
+
+```powershell
+docker compose exec redis redis-cli ping
+```
+
+The expected response is `PONG`. The application can also run without Redis: omit `REDIS_URL` to use the PostgreSQL fallback for settings reads and writes.
 
 **Database provisioning:** Compose creates only the bootstrap database and bootstrap user. The `bookwise_app` and `bookwise_migrator` roles, plus the `bookwise_shadow`, `bookwise_migration_test`, and `bookwise_integration_test` databases, must also be provisioned with the intended grants and ownership. The current Compose file does not create them automatically. The integration-test database must have the booking-note and billing migrations applied before running the current integration suite.
 
@@ -501,11 +546,12 @@ npm run lint
 npm run build
 ```
 
-The current automated suites contain 25 unit tests and 12 database integration tests. Test counts can change as coverage evolves; the lists below describe the areas covered.
+The current automated suites contain 25 unit tests and 20 database integration tests. Test counts can change as coverage evolves; the lists below describe the areas covered.
 
 - `npm test` runs the unit tests without requiring a database. The collaboration tests cover organization-and-booking channel naming, delivery to multiple simulated subscribers, non-fatal publishing failures, remote-update decisions, unsaved-draft preservation, and out-of-order or stale events. The broadcast test uses an in-memory event transport; it does not connect to the Pusher network.
 - `npm run test:integration` runs the database-backed suites against `bookwise_integration_test`. The loader validates both `INTEGRATION_TEST_DATABASE_URL` (`bookwise_app`) and `INTEGRATION_TEST_MIGRATOR_DATABASE_URL` (`bookwise_migrator`). The application role performs the operations under test; the migrator role is used for isolated fixture setup and cleanup.
 - Booking-note integration tests cover concurrent initial creation, competing updates against the same version, stale-update rejection, tenant isolation, and last-editor tracking. The idempotency integration tests cover reservation, replay, hash validation, duplicate completion, tenant isolation, and transaction rollback.
+- Organization-settings cache integration tests cover cache miss/population and hit behavior, TTL, invalidation and refresh, tenant isolation, rejection of an outdated generation write, PostgreSQL fallback when no Redis client is available, fallback on Redis read/write failures, and non-fatal invalidation failure. The suite requires local Redis at `127.0.0.1:6379` in addition to the integration-test database.
 
 These automated tests do not represent exhaustive HTTP or browser end-to-end coverage.
 
@@ -523,6 +569,23 @@ The following collaborative-notes scenarios have been manually verified with an 
 | Network recovery            | After a genuine network interruption, Pusher reconnects, the presence subscription is restored, and the UI returns to **Live updates connected**. |
 
 The actual Pusher connection, presence, typing, and reconnection behavior are manually verified; the automated collaboration broadcast test uses the in-memory transport described above.
+
+### Manual organization-settings and Redis verification
+
+The following settings and cache scenarios have been manually verified:
+
+| Scenario               | Verification                                                                                                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner settings access  | An organization owner can open `/settings` and load the active organization's settings.                                                                                                                          |
+| Member restrictions    | Members do not see the Settings or Billing navigation links and are redirected from the owner-only settings page. The settings update API independently rejects member PATCH requests with HTTP `403 Forbidden`. |
+| Settings update        | An owner can update settings through the UI; changes persist after refreshing the page.                                                                                                                          |
+| Tenant isolation       | Harbor Dental and Northstar Wellness load separate settings. Northstar's website URL is not returned to Harbor Dental.                                                                                           |
+| Redis cache population | A settings read populates the organization-specific Redis key with a five-minute TTL.                                                                                                                            |
+| Cache invalidation     | After a successful settings update, the cache entry is invalidated and a subsequent read returns the latest database settings.                                                                                   |
+| Redis outage           | With the Redis container stopped, settings still load from PostgreSQL and the UI displays **Database fallback**. A settings update also succeeds in PostgreSQL while cache invalidation reports `false`.         |
+| Redis recovery         | After Redis is restarted, settings use the Redis-backed path again and the UI displays **Redis cache active**.                                                                                                   |
+
+A Redis outage during a settings update can leave an existing cached entry stale after recovery until its remaining TTL expires. The five-minute TTL bounds this stale window; the database remains authoritative.
 
 ### Manual Stripe billing verification
 
@@ -553,5 +616,7 @@ Use an organization with no existing active subscription when testing concurrent
 ## API documentation
 
 The booking-management API reference is maintained in [`docs/api.md`](docs/api.md). It documents the booking endpoints, authentication requirements, query parameters, idempotency behavior, and standard error responses. The collaborative-notes API is implemented by `GET` and `PUT /api/bookings/[id]/notes`, with Pusher channel authorization handled by `/api/pusher/auth`.
+
+Organization settings are exposed through `GET` and `PATCH /api/organization/settings`. Only organization owners with an active subscription can read or update organization settings. `GET /api/organization/time-zone` remains available to authenticated organization members with an active subscription for booking-calendar timezone lookup. Redis cache status is included in the settings API response.
 
 The [Postman collection](docs/postman-collection.json) provides an importable set of requests and test scripts for the booking lifecycle and booking list filters. Configure the required collection variables and select the `Bookwise local` environment before running the tests.

@@ -43,6 +43,15 @@ const serverEnvSchema = z.object({
   PUSHER_APP_ID: z.string().min(1, "PUSHER_APP_ID is required."),
 
   PUSHER_SECRET: z.string().min(1, "PUSHER_SECRET is required."),
+
+  REDIS_URL: z
+    .string()
+    .url("REDIS_URL must be a valid URL.")
+    .refine(
+      (value) => value.startsWith("redis://") || value.startsWith("rediss://"),
+      "REDIS_URL must start with redis:// or rediss://.",
+    )
+    .optional(),
 });
 
 export const env = serverEnvSchema.parse({
@@ -59,4 +68,6 @@ export const env = serverEnvSchema.parse({
 
   PUSHER_APP_ID: process.env.PUSHER_APP_ID,
   PUSHER_SECRET: process.env.PUSHER_SECRET,
+
+  REDIS_URL: process.env.REDIS_URL,
 });

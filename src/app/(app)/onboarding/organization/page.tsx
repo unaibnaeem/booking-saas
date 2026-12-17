@@ -10,7 +10,7 @@ import { authClient } from "@/lib/auth-client";
 
 import { useOrganizations } from "@/features/organizations/hooks/use-organizations";
 
-import { OrganizationAccessLoadingState } from "@/features/organizations/components/organization-access-loading-state";
+import { OrganizationAccessLoadingState } from "@/features/organizations/components/access/organization-access-loading-state";
 
 import { ButtonSpinner } from "@/components/ui/button-spinner";
 

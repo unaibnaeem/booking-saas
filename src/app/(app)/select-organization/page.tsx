@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 
 import { useOrganizations } from "@/features/organizations/hooks/use-organizations";
 
-import { OrganizationList } from "@/features/organizations/components/organization-list";
-import { OrganizationLoadingState } from "@/features/organizations/components/organization-loading-state";
+import { OrganizationList } from "@/features/organizations/components/selection/organization-list";
+import { OrganizationLoadingState } from "@/features/organizations/components/selection/organization-loading-state";
 
 export default function SelectOrganizationPage() {
   const router = useRouter();
