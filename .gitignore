@@ -55,3 +55,9 @@ next-env.d.ts
 /scripts/cleanup-test-auth-users.ts
 /scripts/preview-auth-user-cleanup.ts
 /scripts/cleanup-booking-notes-integration-fixtures.ts
+
+.env.docker
+
+.env.docker*
+
+bundle-graph.jsonl

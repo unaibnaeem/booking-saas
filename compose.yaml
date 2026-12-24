@@ -1,17 +1,23 @@
 name: bookwise
 
 services:
+  # PostgreSQL
+
   postgres:
     image: postgres:18.7-alpine
     restart: unless-stopped
+
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
     volumes:
       - postgres_data:/var/lib/postgresql
+
     healthcheck:
       test:
         - CMD-SHELL
@@ -21,17 +27,111 @@ services:
       retries: 10
       start_period: 10s
 
+  # Redis
+
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 5s
+
+  # Prisma migration runner
+
+  migrate:
+    image: bookwise-migrate:local
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+
+    env_file:
+      - ./.env.docker.migrate
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    restart: "no"
+
+  # Next.js application
+
+  web:
+    image: bookwise-web:local
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+
+      args:
+        NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:?NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is required}
+        NEXT_PUBLIC_PUSHER_KEY: ${NEXT_PUBLIC_PUSHER_KEY:?NEXT_PUBLIC_PUSHER_KEY is required}
+        NEXT_PUBLIC_PUSHER_CLUSTER: ${NEXT_PUBLIC_PUSHER_CLUSTER:?NEXT_PUBLIC_PUSHER_CLUSTER is required}
+
+    env_file:
+      - ./.env.docker.app
+
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+
+      # Better Auth
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}
+
+      # Stripe
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?STRIPE_SECRET_KEY is required}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?STRIPE_WEBHOOK_SECRET is required}
+      STRIPE_PRICE_BASIC: ${STRIPE_PRICE_BASIC:?STRIPE_PRICE_BASIC is required}
+      STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:?STRIPE_PRICE_PRO is required}
+      STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:?STRIPE_PRICE_BUSINESS is required}
+
+      # Public Stripe and Pusher configuration
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:?NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is required}
+      NEXT_PUBLIC_PUSHER_KEY: ${NEXT_PUBLIC_PUSHER_KEY:?NEXT_PUBLIC_PUSHER_KEY is required}
+      NEXT_PUBLIC_PUSHER_CLUSTER: ${NEXT_PUBLIC_PUSHER_CLUSTER:?NEXT_PUBLIC_PUSHER_CLUSTER is required}
+
+      # Pusher server credentials
+      PUSHER_APP_ID: ${PUSHER_APP_ID:?PUSHER_APP_ID is required}
+      PUSHER_SECRET: ${PUSHER_SECRET:?PUSHER_SECRET is required}
+
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    init: true
+
+    # Redis is intentionally not a required startup dependency.
+    # Bookwise supports PostgreSQL fallback when Redis is unavailable.
 
 volumes:
   postgres_data:

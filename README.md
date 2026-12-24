@@ -75,6 +75,15 @@ See [the booking API reference](docs/api.md) for endpoint details, request examp
 - If Redis is unavailable or a cache operation fails, reads fall back to PostgreSQL and settings updates can still be saved to PostgreSQL. The settings page displays whether the Redis-backed path or database fallback is in use, along with save status.
 - Settings pages and update operations are restricted to organization owners. API authorization is enforced independently of the navigation visibility.
 
+### Error handling and health checks
+
+- Custom branded 404 page for unavailable routes.
+- Route-level error boundary with a retry action.
+- Global error boundary for root-layout failures.
+- `GET /api/health/live` confirms that the application process is responding.
+- `GET /api/health/ready` checks database connectivity and reports Redis availability.
+- Docker uses the readiness endpoint to monitor the web service.
+
 ## Tech stack
 
 - Next.js 16 App Router
@@ -379,6 +388,7 @@ PUSHER_APP_ID=replace-with-pusher-app-id
 PUSHER_SECRET=replace-with-pusher-app-secret
 
 # Stripe
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_replace_me
 STRIPE_SECRET_KEY=sk_test_replace_me
 STRIPE_WEBHOOK_SECRET=whsec_replace_me
 STRIPE_PRICE_BASIC=price_replace_me
@@ -394,12 +404,14 @@ URL-encode special characters in database usernames and passwords. Generate a un
 
 ### 3. Start PostgreSQL and Redis
 
+For local development with `npm run dev`, start only the database and cache services:
+
 ```powershell
-docker compose up -d
+docker compose up -d postgres redis
 docker compose ps
 ```
 
-`compose.yaml` starts PostgreSQL 18.7 and Redis 7.4. PostgreSQL is published on `127.0.0.1`, persists data in a Docker volume, and includes a readiness health check. Redis is published on `127.0.0.1:${REDIS_PORT:-6379}` and has a `redis-cli ping` health check. Redis is used as a disposable cache and is not an authoritative store for application data.
+`compose.yaml` defines PostgreSQL 18.7 and Redis 7.4. PostgreSQL is published on `127.0.0.1`, persists data in a Docker volume, and includes a readiness health check. Redis is published on `127.0.0.1` and has a `redis-cli ping` health check. Redis is used as a disposable cache and is not an authoritative store for application data.
 
 Verify Redis responds:
 
@@ -514,7 +526,7 @@ Use Stripe test mode and the Stripe CLI to forward Stripe events to the local we
    STRIPE_WEBHOOK_SECRET=whsec_replace_with_the_secret_printed_by_stripe_listen
    ```
 
-   Keep the other Stripe environment variables configured with your test-mode secret key and the Basic, Pro, and Business test Price IDs. Restart `npm run dev` after changing `.env` so the application loads the webhook signing secret.
+   Keep the other Stripe environment variables configured with your test-mode secret key, publishable key, and the Basic, Pro, and Business test Price IDs. Restart `npm run dev` after changing `.env` so the application loads the webhook signing secret.
 
 5. Keep the Stripe CLI listener running in the second terminal while testing checkout, subscription changes, invoice events, and payment-method updates. Stop it with `Ctrl+C` when you finish local testing.
 
@@ -528,6 +540,113 @@ The listener forwards the selected events to `http://localhost:3000/api/webhooks
 4. Restart the Next.js development server after changing the Pusher environment variables.
 
 The Pusher secret is server-only and must never be exposed through a `NEXT_PUBLIC_` variable or committed to source control. Presence-channel authorization is performed by `/api/pusher/auth` after the server verifies the user's access to the organization and booking.
+
+## Full-stack Docker deployment
+
+Bookwise also supports a production-oriented Docker Compose deployment containing the Next.js application, PostgreSQL, Redis, and a dedicated Prisma migration runner.
+
+The Docker setup uses:
+
+- A multi-stage Dockerfile with separate dependency, builder, migration, and runtime stages.
+- Next.js standalone output to keep the production runtime image focused on the files required to run the application.
+- A non-root user for the Next.js runtime container.
+- OpenSSL installed in the Debian-based Node.js image for Prisma compatibility.
+- A dedicated migration service that runs `prisma migrate deploy` before the web service starts.
+- PostgreSQL and web-service health checks.
+- A persistent PostgreSQL Docker volume.
+- Separate runtime connection configuration for the application and migration services.
+
+### Docker environment configuration
+
+The root `.env` file supplies Compose variables, including PostgreSQL bootstrap credentials and port, Better Auth settings, Stripe credentials and Price IDs, public Stripe and Pusher keys, and Pusher server credentials.
+
+Two additional local-only environment files configure service-to-service database and cache connections.
+
+`.env.docker.app`:
+
+```env
+DATABASE_URL=postgresql://bookwise_app:URL_ENCODED_PASSWORD@postgres:5432/bookwise
+REDIS_URL=redis://redis:6379
+```
+
+`.env.docker.migrate`:
+
+```env
+MIGRATION_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@postgres:5432/bookwise
+SHADOW_DATABASE_URL=postgresql://bookwise_migrator:URL_ENCODED_PASSWORD@postgres:5432/bookwise_shadow
+```
+
+Use the actual local database role passwords and URL-encode special characters. These files contain credentials and must not be committed to source control. They are excluded through `.gitignore` and `.dockerignore`.
+
+The required database roles, databases, grants, and permissions must be provisioned before starting the full stack. The PostgreSQL volume must contain the intended database setup; Compose does not automatically create the application and migration roles or the shadow and test databases.
+
+### Build and start
+
+After configuring the environment files, validate the Compose configuration and build/start the services:
+
+```powershell
+docker compose config --quiet
+docker compose up -d --build
+```
+
+Check service status:
+
+```powershell
+docker compose ps -a
+```
+
+Expected service behavior:
+
+- `postgres`: running and healthy.
+- `redis`: running and healthy.
+- `migrate`: exits with code `0` after successfully applying pending migrations.
+- `web`: starts after PostgreSQL is healthy and the migration service completes successfully; its health check calls `/api/health/ready`.
+
+View application logs:
+
+```powershell
+docker compose logs --tail=100 web
+```
+
+Open the application at [http://localhost:3000](http://localhost:3000). The host application port can be changed using `APP_PORT` in the root `.env`.
+
+### Health endpoints
+
+| Endpoint                | Purpose                                                      |
+| ----------------------- | ------------------------------------------------------------ |
+| `GET /api/health/live`  | Confirms that the application process is responding.         |
+| `GET /api/health/ready` | Checks database connectivity and reports Redis availability. |
+
+Example liveness response:
+
+```json
+{
+  "status": "ok",
+  "service": "bookwise"
+}
+```
+
+Example readiness response:
+
+```json
+{
+  "status": "ok",
+  "checks": {
+    "database": "available",
+    "redis": "available"
+  }
+}
+```
+
+The readiness endpoint returns HTTP `200` when PostgreSQL is available. Redis is optional, so an unavailable or unconfigured Redis connection does not make the application unready. Database unavailability returns HTTP `503`.
+
+Stop the Compose services with:
+
+```powershell
+docker compose down
+```
+
+This stops and removes the containers and network but preserves the PostgreSQL named volume. Do not use `docker compose down -v` unless intentionally deleting the database volume.
 
 ## Testing and validation
 
@@ -612,6 +731,105 @@ To repeat the duplicate webhook test:
 4. Verify that the corresponding records remain unique in the database.
 
 Use an organization with no existing active subscription when testing concurrent checkout requests. Keep the Stripe CLI listener running and use test-mode payment credentials.
+
+### 100k-booking dataset, schema migration, and index maintenance
+
+A separate `bookwise_migration_test` database is used for large-dataset testing and online index-maintenance validation. Synthetic performance data is kept separate from the main development database.
+
+#### Seeded dataset
+
+The `scripts/seed-100k-bookings.ts` script generates 100,000 synthetic bookings:
+
+- 50,000 bookings for Harbor Dental Studio.
+- 50,000 bookings for Northstar Wellness Center.
+- 1,000 synthetic customers in total, split equally between the organizations.
+- Eight synthetic services in total, four per organization.
+- Bookings distributed across dates before and after the seed anchor date.
+- Deterministic IDs and batches of 1,000 records to support repeatable execution.
+
+Each organization has the following booking-status distribution:
+
+| Status    | Bookings per organization |
+| --------- | ------------------------: |
+| Pending   |                     7,463 |
+| Confirmed |                    13,302 |
+| Cancelled |                     7,514 |
+| Completed |                    16,701 |
+| No-show   |                     5,020 |
+| **Total** |                **50,000** |
+
+The migration-test database contains 100,006 bookings after seeding, including six pre-existing records. Integrity checks confirmed that there were no orphaned customer or service references.
+
+The seed script validates that its target is exclusively `bookwise_migration_test` on the expected local connection using `bookwise_migrator`. It preserves unrelated fixture organizations and existing records. The main `bookwise` database was not seeded with synthetic performance data and retained its 11 development bookings.
+
+Run the seed script from the project root:
+
+```powershell
+npx tsx scripts/seed-100k-bookings.ts
+```
+
+#### Backward-compatible schema migration
+
+A two-stage, backward-compatible schema migration was created and tested against the 100k-booking dataset. It adds an optional external reference to a booking without requiring existing rows to be rewritten or populated.
+
+The Prisma model field is:
+
+```prisma
+externalReference String? @map("external_reference") @db.Text
+```
+
+The migration was split into two files:
+
+1. `20261224150000_add_booking_external_reference` adds the nullable `public.booking.external_reference` column and a `CHECK` constraint. The constraint permits `NULL` or a value containing between 1 and 120 characters. It is added as `NOT VALID`, so existing rows are not scanned while the constraint is initially installed.
+2. `20261224160000_validate_booking_external_reference` validates the constraint in a separate migration using `ALTER TABLE ... VALIDATE CONSTRAINT`.
+
+Both migration transactions set `lock_timeout` to five seconds so DDL does not wait indefinitely to acquire the required table lock. The validation stage is separate from the expansion stage, allowing the existing rows to be checked independently after the nullable column and unvalidated constraint are installed.
+
+The two migrations were applied successfully with `prisma migrate deploy` to both `bookwise_migration_test` and `bookwise`. The test database retained all 100,006 bookings, including 50,000 bookings for each performance organization and six pre-existing fixture bookings. The main development database retained its 11 bookings and was not seeded with synthetic data. In both databases, `external_reference` was `NULL` for every existing booking and `booking_external_reference_length_chk` was verified as validated (`convalidated = true`). Both databases reported all 12 migrations applied and up to date.
+
+To test constraint validation under concurrent database activity, the existing 90-second concurrency probe was run against `bookwise_migration_test` while the second migration was deployed. The probe used one connection authenticated as `bookwise_migrator`. Each iteration selected bookings for the Harbor performance organization, executed an `UPDATE` against one fixture booking, and rolled the transaction back so the workload did not alter the seeded data.
+
+| Measurement during constraint validation |        Result |
+| ---------------------------------------- | ------------: |
+| Successful SELECT operations             |        17,148 |
+| Successful UPDATE statements rolled back |        17,148 |
+| Workload errors                          |             0 |
+| Workload duration                        | 90.00 seconds |
+
+The validation migration completed successfully while the probe was still running. Afterward, the constraint was confirmed as validated, all 100,006 bookings remained present, and organization counts remained 50,000 Harbor bookings, 50,000 Northstar bookings, and six RLS fixture bookings.
+
+This is a controlled demonstration of a backward-compatible PostgreSQL schema migration completing while concurrent database operations continued without observed probe errors. The probe used a single `bookwise_migrator` connection and rolled back its writes; it is not a production-traffic test or a guarantee of zero downtime under every workload.
+
+#### Concurrent index maintenance
+
+The existing index `public.booking_organization_start_idx` was also used for a separate online index-maintenance exercise.
+
+The operation was:
+
+```sql
+REINDEX INDEX CONCURRENTLY public.booking_organization_start_idx;
+```
+
+It was executed separately against `bookwise_migration_test` and `bookwise`, outside a transaction.
+
+A 90-second concurrent workload probe recorded the following results on the migration-test database:
+
+| Measurement                              | Result |
+| ---------------------------------------- | -----: |
+| Successful SELECT operations             | 20,746 |
+| Successful UPDATE statements rolled back | 20,746 |
+| Errors                                   |      0 |
+
+The probe used the migration database connection and `bookwise_migrator` role, rather than the normal application role. UPDATE statements were rolled back and did not persist changes.
+
+Index-maintenance results:
+
+| Database                  |   Duration | Index size before | Index size after |
+| ------------------------- | ---------: | ----------------: | ---------------: |
+| `bookwise_migration_test` | 855.834 ms |          1,752 KB |         1,248 KB |
+| `bookwise`                |  57.624 ms |             16 KB |            16 KB |
+
+After the operation, the index was verified as valid and ready. All 100,006 bookings remained present in the migration-test database, and all 11 bookings in the main development database were preserved. This index-maintenance exercise is separate from the backward-compatible schema migration described above. `REINDEX INDEX CONCURRENTLY` is online index maintenance, not a Prisma schema migration.
 
 ## API documentation
 

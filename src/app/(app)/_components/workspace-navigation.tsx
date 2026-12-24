@@ -51,7 +51,7 @@ export function WorkspaceNavigation({
     <div className="border-border bg-surface border-b">
       <nav
         aria-label="Workspace navigation"
-        className="mx-auto flex max-w-7xl items-center gap-1 px-4 py-2 sm:px-6 lg:px-8"
+        className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-2 sm:px-6 lg:px-8"
       >
         {visibleNavigationItems.map((item) => {
           const isActive =
@@ -64,7 +64,7 @@ export function WorkspaceNavigation({
               key={item.href}
               href={item.href}
               aria-current={isActive ? "page" : undefined}
-              className={`focus-visible:outline-primary rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`focus-visible:outline-primary shrink-0 rounded-lg px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 isActive
                   ? "bg-accent-soft text-primary"
                   : "text-muted-foreground hover:bg-surface-muted hover:text-foreground"

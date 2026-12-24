@@ -62,10 +62,10 @@ export function NewBookingOptionsState({
 
         <p className="text-muted-foreground mt-2 max-w-lg text-sm leading-6">
           {bothUnavailable
-            ? "Your organization needs at least one active customer and one active service before you can create a booking."
+            ? "At least one active customer and one active service must be available in your organization before you can create a booking."
             : customersCount === 0
-              ? "Your organization does not have any active customers yet. Add a customer before creating a booking."
-              : "Your organization does not have any active services yet. Add a service before creating a booking."}
+              ? "No active customers are available. Booking creation will be available once an active customer is available."
+              : "No active services are available. Booking creation will be available once an active service is available."}
         </p>
 
         <Link
